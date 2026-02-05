@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { getActiveProgram, saveWorkout, checkAndUpdatePR, getLastWorkoutForExercise } from '@/lib/storage';
+import { getActiveProgram, saveWorkout as saveLocalWorkout, checkAndUpdatePR, getLastWorkoutForExercise } from '@/lib/storage';
+import { saveWorkout } from '@/lib/db';
 import { getTemplateById, getExerciseById, exercises, workoutTemplates } from '@/data/exercises';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
@@ -177,7 +178,7 @@ export default function WorkoutPage() {
         setWorkoutExercises(updated);
     }
 
-    function finishWorkout() {
+    async function finishWorkout() {
         if (!activeWorkout) return;
 
         const duration = Math.round((Date.now() - startTime) / 60000); // minutes
@@ -195,7 +196,16 @@ export default function WorkoutPage() {
             completedAt: new Date().toISOString()
         };
 
-        saveWorkout(completedWorkout);
+        // Save to DB
+        try {
+            await saveWorkout(completedWorkout);
+        } catch (e) {
+            console.error('Failed to save workout to DB', e);
+            alert('Failed to save to cloud. Saving locally only.');
+        }
+
+        // Save locally
+        saveLocalWorkout(completedWorkout);
 
         // Reset state
         setActiveWorkout(null);

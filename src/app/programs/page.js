@@ -3,10 +3,11 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getActiveProgram, setActiveProgram } from '@/lib/storage';
+import { getPrograms, deleteProgram } from '@/lib/db';
 import { trainingPrograms, getProgramById, getExerciseById } from '@/data/exercises';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
-import { Play, Plus, Trash2, Calendar, Check, Info } from 'lucide-react';
+import { Play, Plus, Trash2, Calendar, Check, Info, Edit } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export default function ProgramsPage() {
@@ -17,11 +18,19 @@ export default function ProgramsPage() {
     useEffect(() => {
         const program = getActiveProgram();
         setActiveProgramState(program);
-
-        // Load custom programs from localStorage
-        const custom = JSON.parse(localStorage.getItem('gymtrack_custom_programs') || '[]');
-        setCustomPrograms(custom);
+        loadPrograms();
     }, []);
+
+    async function loadPrograms() {
+        const { data, error } = await getPrograms();
+        if (data) {
+            setCustomPrograms(data);
+        } else {
+            // Fallback
+            const custom = JSON.parse(localStorage.getItem('gymtrack_custom_programs') || '[]');
+            setCustomPrograms(custom);
+        }
+    }
 
     function selectProgram(program, isCustom = false) {
         if (activeProgram) {
@@ -53,9 +62,17 @@ export default function ProgramsPage() {
         setShowConfirm(null);
     }
 
-    function deleteCustomProgram(programId) {
+    async function handleDeleteProgram(programId) {
+        if (!confirm('Are you sure you want to delete this program?')) return;
+
+        // Try DB delete
+        await deleteProgram(programId);
+
+        // Update local state
         const updated = customPrograms.filter(p => p.id !== programId);
         setCustomPrograms(updated);
+
+        // Update localStorage backup
         localStorage.setItem('gymtrack_custom_programs', JSON.stringify(updated));
 
         // If this was the active program, clear it
@@ -175,8 +192,15 @@ export default function ProgramsPage() {
                                         <Button
                                             variant="ghost"
                                             size="sm"
+                                            onClick={() => window.location.href = `/programs/create?id=${program.id}`}
+                                        >
+                                            <Edit className="w-4 h-4" />
+                                        </Button>
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
                                             className="text-cyber-danger hover:bg-cyber-danger/10"
-                                            onClick={() => deleteCustomProgram(program.id)}
+                                            onClick={() => handleDeleteProgram(program.id)}
                                         >
                                             <Trash2 className="w-4 h-4" />
                                         </Button>

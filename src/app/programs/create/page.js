@@ -2,13 +2,18 @@
 
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { exercises, MUSCLE_GROUPS, getExerciseById, getAllExercises, saveCustomExercise } from '@/data/exercises';
+import { exercises, MUSCLE_GROUPS, getExerciseById, getAllExercises, saveCustomExercise as saveLocalCustomExercise } from '@/data/exercises';
+import { saveProgram, saveCustomExercise, getProgramById } from '@/lib/db';
 import { motion, AnimatePresence } from 'framer-motion';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import { Plus, X, Search, Save, Dumbbell, Calendar, ChevronRight, AlertCircle, Info } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 
 export default function CreateProgramPage() {
+    const searchParams = useSearchParams();
+    const programId = searchParams.get('id');
+
     const [programName, setProgramName] = useState('');
     const [durationWeeks, setDurationWeeks] = useState(12);
     const [schedule, setSchedule] = useState([
@@ -33,7 +38,32 @@ export default function CreateProgramPage() {
     useEffect(() => {
         // Load all exercises including custom ones
         setAllExercises(getAllExercises());
-    }, []);
+
+        // Load program if editing
+        if (programId) {
+            loadProgram(programId);
+        }
+    }, [programId]);
+
+    async function loadProgram(id) {
+        // Try DB first
+        const { data, error } = await getProgramById(id);
+
+        if (data) {
+            setProgramName(data.name);
+            setDurationWeeks(data.duration_weeks);
+            setSchedule(data.schedule);
+        } else {
+            // Try local storage fallback
+            const localPrograms = JSON.parse(localStorage.getItem('gymtrack_custom_programs') || '[]');
+            const program = localPrograms.find(p => p.id === id);
+            if (program) {
+                setProgramName(program.name);
+                setDurationWeeks(program.duration_weeks || program.durationWeeks);
+                setSchedule(program.schedule);
+            }
+        }
+    }
 
     const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -69,14 +99,27 @@ export default function CreateProgramPage() {
         setEditingDay(null);
     }
 
-    function handleAddCustomExercise() {
+    async function handleAddCustomExercise() {
         if (!customExerciseName.trim()) return;
 
-        const newExercise = saveCustomExercise({
+        // Save locally for immediate UI update
+        const newExercise = saveLocalCustomExercise({
             name: customExerciseName.trim(),
             muscleGroups: [customExerciseMuscle],
             equipment: 'other'
         });
+
+        // Try syncing to DB in background
+        try {
+            await saveCustomExercise({
+                id: newExercise.id,
+                name: newExercise.name,
+                muscleGroups: newExercise.muscleGroups,
+                equipment: newExercise.equipment
+            });
+        } catch (e) {
+            console.error('Failed to sync custom exercise to DB', e);
+        }
 
         // Refresh exercise list
         setAllExercises(getAllExercises());
@@ -135,7 +178,7 @@ export default function CreateProgramPage() {
         setError(null);
 
         const program = {
-            id: `custom_${Date.now()}`,
+            id: programId || `custom_${Date.now()}`,
             name: programName,
             duration_weeks: durationWeeks,
             days_per_week: schedule.filter(s => !s.isRestDay).length,
@@ -145,15 +188,32 @@ export default function CreateProgramPage() {
             created_at: new Date().toISOString()
         };
 
-        // Save to localStorage
-        const existingPrograms = JSON.parse(localStorage.getItem('gymtrack_custom_programs') || '[]');
-        existingPrograms.push(program);
-        localStorage.setItem('gymtrack_custom_programs', JSON.stringify(existingPrograms));
+        try {
+            // Save to DB
+            const { error: dbError } = await saveProgram(program);
 
-        // Set as active program
-        localStorage.setItem('gymtrack_active_program', JSON.stringify(program));
+            if (dbError) {
+                console.error('DB Error:', dbError);
+                // Fallback to local storage if DB fails? Or just error?
+                // For now, let's just error to be explicit, or do both for resilience
+                setError(`Failed to save to database: ${dbError.message}`);
+                setSaving(false);
+                return;
+            }
 
-        window.location.href = '/programs';
+            // Keep localStorage as Backup/Offline cache
+            const existingPrograms = JSON.parse(localStorage.getItem('gymtrack_custom_programs') || '[]');
+            existingPrograms.push(program);
+            localStorage.setItem('gymtrack_custom_programs', JSON.stringify(existingPrograms));
+
+            // Set as active program locally (for immediate feedback before refetch)
+            localStorage.setItem('gymtrack_active_program', JSON.stringify(program));
+
+            window.location.href = '/programs';
+        } catch (err) {
+            setError(err.message);
+            setSaving(false);
+        }
     }
 
     const filteredExercises = allExercises.filter(ex =>
@@ -248,8 +308,8 @@ export default function CreateProgramPage() {
                     <Card
                         key={dayIndex}
                         className={`transition-all duration-300 ${day.isRestDay
-                                ? 'opacity-60 border-cyber-slate/50 bg-cyber-gray/20'
-                                : 'border-cyber-slate hover:border-cyber-primary/50'
+                            ? 'opacity-60 border-cyber-slate/50 bg-cyber-gray/20'
+                            : 'border-cyber-slate hover:border-cyber-primary/50'
                             }`}
                         noHover={day.isRestDay}
                     >
