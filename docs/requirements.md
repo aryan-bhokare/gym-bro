@@ -1,8 +1,8 @@
-# GymTrack Pro - Requirements Document
+# Gym Bro - Requirements Document
 
 ## 1. Project Overview
 
-**App Name:** GymTrack Pro  
+**App Name:** Gym Bro  
 **Purpose:** A comprehensive fitness tracking application that allows users to log workouts, track progress, and gain insights through analytics.
 
 **Target Users:**
