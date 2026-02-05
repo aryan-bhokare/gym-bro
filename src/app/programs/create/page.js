@@ -10,7 +10,9 @@ import Card from '@/components/ui/Card';
 import { Plus, X, Search, Save, Dumbbell, Calendar, ChevronRight, AlertCircle, Info } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 
-export default function CreateProgramPage() {
+import { Suspense } from 'react';
+
+function CreateProgramContent() {
     const searchParams = useSearchParams();
     const programId = searchParams.get('id');
 
@@ -553,5 +555,13 @@ export default function CreateProgramPage() {
                 )}
             </AnimatePresence>
         </motion.main>
+    );
+}
+
+export default function CreateProgramPage() {
+    return (
+        <Suspense fallback={<div className="min-h-screen flex items-center justify-center p-8"><span className="animate-pulse font-mono text-muted-foreground">Initializing Protocol...</span></div>}>
+            <CreateProgramContent />
+        </Suspense>
     );
 }
